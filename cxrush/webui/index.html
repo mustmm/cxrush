@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cxrush 控制台</title>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot" id="health-dot"></span>
+    <span class="name">cxrush</span>
+    <span class="ver" id="version">—</span>
+  </div>
+  <div class="meta" id="meta"></div>
+  <div class="actions">
+    <button class="ghost" id="btn-settings">设置</button>
+    <button class="ghost" id="btn-refresh">重新扫描</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel setup hidden" id="setup">
+    <div class="panel-head">
+      <h2>设置</h2>
+      <span class="hint" id="setup-hint">数据只存在本机</span>
+      <div class="log-actions">
+        <button class="ghost" id="btn-setup-close">收起</button>
+      </div>
+    </div>
+
+    <div class="setup-grid">
+      <div class="field">
+        <label for="in-session">账号名</label>
+        <input type="text" id="in-session" value="default" />
+        <p class="dim small">多账号就填不同名字，各存各的登录态。</p>
+      </div>
+      <div class="field">
+        <label for="in-api-key">模型 API Key（可留空）</label>
+        <input type="password" id="in-api-key" placeholder="sk-..." />
+        <div class="row">
+          <input type="text" id="in-base" placeholder="https://api.deepseek.com/v1" />
+          <input type="text" id="in-model" placeholder="deepseek-chat" />
+        </div>
+        <p class="dim small">留空就只用本地题库答题；填了就由模型答新题。</p>
+      </div>
+      <div class="field full">
+        <label for="in-account">手机号 + 密码登录（推荐，不用管 Cookie）</label>
+        <div class="row">
+          <input type="text" id="in-account" placeholder="学习通手机号" autocomplete="username" />
+          <input type="password" id="in-password" placeholder="密码" autocomplete="current-password" />
+          <button class="primary" id="btn-login">登录</button>
+          <button class="ghost" id="btn-login-browser">用浏览器登录</button>
+        </div>
+        <p class="dim small">
+          直接填学习通账号就能登录，密码只发给超星登录接口，不会存进本机。
+          被要求图形验证码、或者想扫码登录时，点「用浏览器登录」——会开一个独立窗口，登录完自动读取。
+        </p>
+        <p class="dim small" id="login-msg"></p>
+      </div>
+      <div class="field full">
+        <label for="in-cookie">或者直接贴 Cookie（老办法，一般用不到）</label>
+        <textarea id="in-cookie" rows="3" placeholder="_uid=...; _d=...; fid=...; uf=...; vc3=..."></textarea>
+        <p class="dim small">
+          浏览器登录 <a href="https://i.chaoxing.com" target="_blank" rel="noreferrer">i.chaoxing.com</a>
+          → 按 F12 → 切到 Network（网络）→ 刷新页面 → 点任意一个请求 → 在 Request Headers 里找到
+          Cookie，整段复制粘到这里。留空表示沿用已有登录态。
+        </p>
+      </div>
+    </div>
+    <div class="runbar">
+      <button class="primary" id="btn-setup-save">保存并自检</button>
+      <span class="dim small" id="setup-msg"></span>
+    </div>
+  </section>
+  <section class="panel courses">
+    <div class="panel-head">
+      <h2>课程</h2>
+      <span class="hint" id="courses-hint">—</span>
+    </div>
+    <ul class="course-list" id="course-list"></ul>
+  </section>
+
+  <section class="panel detail" id="detail">
+    <div class="empty" id="detail-empty">
+      <p>左侧选一门课程。</p>
+      <p class="dim">选中后可以看任务点进度、一键刷视频或做测验。</p>
+    </div>
+    <div class="detail-body hidden" id="detail-body">
+      <div class="panel-head">
+        <h2 id="course-title">—</h2>
+        <span class="hint" id="course-key"></span>
+      </div>
+      <div class="bars" id="bars"></div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="video">视频任务点</button>
+        <button class="tab" data-tab="quiz">章节测验</button>
+      </div>
+
+      <div class="tabpane" id="pane-video">
+        <div class="runbar">
+          <label>并行<input type="number" id="in-parallel" value="8" min="1" max="24" /></label>
+          <label>拍间隔(s)<input type="number" id="in-interval" value="30" min="1" step="0.5" /></label>
+          <label>单拍跨度(s)<input type="number" id="in-jump" value="60" min="1" step="10" /></label>
+          <button class="primary" id="btn-run-video">开始刷任务点</button>
+        </div>
+        <p class="dim small">实测：间隔越小越快，但服务端每拍只认 60s；有些课会把倍速压到接近实时，跑不动就把间隔调大。</p>
+        <table class="grid" id="video-table">
+          <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>时长</th><th>已记</th><th>进度</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="tabpane hidden" id="pane-quiz">
+        <div class="runbar">
+          <label class="check"><input type="checkbox" id="in-dry" /> 只演练不交卷</label>
+          <label class="check"><input type="checkbox" id="in-verify" checked /> 双次作答校验</label>
+          <button class="primary" id="btn-run-quiz">开始做测验</button>
+        </div>
+        <table class="grid" id="quiz-table">
+          <thead><tr><th>状态</th><th>名称</th><th>workId</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel log">
+    <div class="panel-head">
+      <h2>运行日志</h2>
+      <div class="log-actions">
+        <span class="pill" id="job-status">空闲</span>
+        <button class="ghost" id="btn-cancel">取消</button>
+      </div>
+    </div>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
