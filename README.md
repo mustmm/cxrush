@@ -2,16 +2,28 @@
 
 > ## 总觉得时间不够用？cxrush 来帮你减轻学业压力，提高学习效率！
 
-超星学习通（chaoxing）课程任务自动化 —— **协议直连，不依赖浏览器**。
+超星学习通（chaoxing）、知到 / 智慧树（zhihuishu）课程任务自动化 —— **协议直连，不依赖浏览器**。
 
-填上自己的学习通手机号和密码，就能把网课视频、文档/PPT 任务点刷完，把章节测验做完；
+填上自己的账号，就能把网课视频、文档/PPT 任务点刷完，把章节测验做完；
 全过程在一个本地网页控制台里看得见、点得动、随时能停。
 
 ```
-课程列表 ──▶ 视频任务点（并行心跳推进，实时进度）
-         ├─▶ 文档 / PPT 任务点（直接标记已读）
-         └─▶ 章节测验（题库 → 模型 → 二次校验，自动交卷并回读分数）
+学习通：课程列表 ──▶ 视频任务点（并行心跳推进，实时进度）
+                 ├─▶ 文档 / PPT 任务点（直接标记已读）
+                 └─▶ 章节测验（题库 → 模型 → 二次校验，自动交卷并回读分数）
+
+知到：  课程列表 ──▶ 视频任务点（分段上报学时，弹题按服务端答案作答）
 ```
+
+### 支持平台
+
+| 平台 | 视频 / 音频 | 文档 / PPT | 章节测验 | 中途弹题 | 入口 |
+| --- | --- | --- | --- | --- | --- |
+| 超星学习通 | ✅ | ✅ | ✅ | — | `cxrush ...` / 控制台 |
+| 知到 / 智慧树 | ✅ | — | — | ✅ | `cxrush zhs ...` |
+
+知到这条线只做"刷学时"：视频分段上报、进度可核验、弹题自动作答
+（答案由服务端下发，不猜、不调模型）。详细协议见 [`docs/protocol-zhs.md`](docs/protocol-zhs.md)。
 
 > ⚠️ **使用前请务必阅读文末的[免责声明](#免责声明--disclaimer)。** 本项目只做协议层技术研究，
 > 不接受代刷、不收费、不代表任何平台，使用后果由使用者自行承担。
@@ -82,6 +94,32 @@ cxrush bank list                                   # 查看题库
 所以间隔越小越快；但间隔过小会让个别课程（例如高数）把你当成异常流量，进度反而被丢弃，
 那种情况把它调回 20~30 秒。
 
+### 知到 / 智慧树
+
+知到用的是另一套账号体系（Cookie `jt-cas`）和另一套加密，所以命令单独挂在 `zhs` 下面：
+
+```bash
+cxrush zhs login --browser               # 开一个独立窗口，登录完自动读取 Cookie（推荐）
+cxrush zhs login --open                  # 打开知到登录页，登录后把 Cookie 整串粘回来
+cxrush zhs login --cookie "jt-cas=...; CASLOGIN=..."
+cxrush zhs status                        # 看当前 Cookie 是谁
+cxrush zhs courses                       # 列出课程
+cxrush zhs videos "C语言程序设计"        # 看每个视频任务点的进度
+cxrush zhs popups "C语言程序设计"        # 只看哪些视频有弹题、弹在第几秒
+cxrush zhs watch "C语言程序设计" --speed 8 --workers 1
+```
+
+`--speed` 决定上报间隔（10 秒一段 ÷ speed），实测能到 5.4–8.1 倍速；
+`--workers` **必须保持 1**：知到按账号统计"同时播放的窗口数"，并发 >1 会直接返回
+`code -10 疑是多窗口观看`，重试无用。
+弹题默认自动作答（答案取服务端下发的正确选项），加 `--no-popups` 可关。
+
+Cookie 存在 `~/.cxrush/cookies_zhs.json`，和学习通的登录态互不覆盖，
+多账号加 `--name 另一个名字`。知到的 Cookie **必须按域名分开存**：扁平成一串会被
+阿里云 WAF 拦成 `500` 空响应（所有 `POST` 都失败，`GET` 却正常），
+所以文件是 `{"version":2,"domains":{...}}` 结构；已经登录过浏览器的话，
+也可以直接从调试端口导入：`python tools/zhs_cookie_from_cdp.py --port 9222`。
+
 ## 命令行一览
 
 | 命令 | 说明 |
@@ -97,6 +135,10 @@ cxrush bank list                                   # 查看题库
 | `gui` | 本地网页控制台 |
 | `bank list` / `bank import` | 查看 / 导入题库 |
 | `status` | 进度与题库统计 |
+| `zhs login` / `zhs status` | 知到：保存 Cookie / 查看登录态 |
+| `zhs courses` / `zhs videos` | 知到：列课程 / 列视频任务点 |
+| `zhs popups` | 知到：查看弹题位置 |
+| `zhs watch <课程>` | 知到：刷视频学时（自动答弹题） |
 
 ## 工作原理（想改协议时看）
 
@@ -109,6 +151,9 @@ cxrush bank list                                   # 查看题库
 - 作业节点 hex workId → 数值 workId 的三跳
 - 交卷为什么必须带 `answerwqbid`（尾逗号）
 - 字体混淆的还原思路，以及各题型的答案格式
+
+知到那条线的协议单独记在 [`docs/protocol-zhs.md`](docs/protocol-zhs.md)：AES-CBC 密钥与 IV、
+`secretStr` 封装、`ewssw`/`sdsew` 两个混淆字段的生成算法、弹题三连（取点 → 取题 → 交卷）。
 
 目录结构：
 
@@ -132,6 +177,8 @@ cxrush/
 - 连线题、排序题的答案格式已摸清但尚未实现，这类题会留空
 - 考试（exam）入口未做
 - 依赖页面结构：超星改版后可能需要重新抓包更新 `docs/protocol.md` 里的字段
+- 知到只做视频学时与弹题；知到的章节测验、作业、讨论、签到、非视频任务点暂未覆盖，
+  且目前只支持 `studyvideoh5`（共享课/慕课）那一类课程
 
 ## 使用须知
 
@@ -141,7 +188,8 @@ cxrush/
 ## 文档
 
 - [`docs/使用说明.md`](docs/使用说明.md) —— 完全没写过代码的人也能照做的上手指南
-- [`docs/protocol.md`](docs/protocol.md) —— 协议笔记（端点点位、签名、坑位）
+- [`docs/protocol.md`](docs/protocol.md) —— 学习通协议笔记（端点点位、签名、坑位）
+- [`docs/protocol-zhs.md`](docs/protocol-zhs.md) —— 知到协议笔记（加密、上报、弹题）
 - [`docs/status.md`](docs/status.md) —— 开发进度交接（做到哪、还差什么）
 
 ![控制台](docs/gui.png)
@@ -263,18 +311,31 @@ cxrush/
 
 > ## Always short on time? cxrush helps lighten your academic workload and study more efficiently!
 
-**cxrush** automates coursework tasks on Chaoxing / 学习通 (Xuexitong) by talking to the platform's own
-HTTP endpoints directly — **no browser automation, no video playback**.
+**cxrush** automates coursework tasks on Chaoxing / 学习通 (Xuexitong) and Zhihuishu / 知到
+by talking to the platforms' own HTTP endpoints directly — **no browser automation, no video playback**.
 
-Log in with your own phone number and password, and cxrush will finish video task points, document/PPT
+Log in with your own account, and cxrush will finish video task points, document/PPT
 task points and chapter quizzes for you, while a local web console shows live progress and lets you stop
 at any time.
 
 ```
-Course list ──▶ Video task points (parallel heartbeat, live progress)
-             ├─▶ Document / PPT task points (marked as read instantly)
-             └─▶ Chapter quizzes (bank → LLM → cross-check → submit → read score back)
+Chaoxing:  Course list ──▶ Video task points (parallel heartbeat, live progress)
+                        ├─▶ Document / PPT task points (marked as read instantly)
+                        └─▶ Chapter quizzes (bank → LLM → cross-check → submit → read score back)
+
+Zhihuishu: Course list ──▶ Video task points (study-time chunks, pop-up quiz auto-answered)
 ```
+
+### Supported platforms
+
+| Platform | Video / audio | Document / PPT | Chapter quiz | In-video pop-up quiz | Entry |
+| --- | --- | --- | --- | --- | --- |
+| Chaoxing (学习通) | ✅ | ✅ | ✅ | — | `cxrush ...` / web console |
+| Zhihuishu (知到) | ✅ | — | — | ✅ | `cxrush zhs ...` |
+
+The Zhihuishu side covers study-time only: chunked reporting, server-side progress verification,
+and pop-up quizzes answered from the correct options the server itself returns.
+Protocol details: [`docs/protocol-zhs.md`](docs/protocol-zhs.md).
 
 > ⚠️ **Read the [Disclaimer](#disclaimer) at the end before use.** This is a protocol-research project.
 > It offers no paid service, is not affiliated with any platform, and you are responsible for your own use.
@@ -353,6 +414,32 @@ most 60 seconds of progress per beat, so a smaller interval is faster. Too small
 courses (e.g. advanced mathematics) treat you as anomalous traffic and silently drop progress — in that
 case raise it back to 20–30 seconds.
 
+### Zhihuishu / 知到
+
+Zhihuishu uses a different account system (cookie `jt-cas`) and a different cipher, so it lives under `zhs`:
+
+```bash
+cxrush zhs login --browser             # opens a throwaway profile and reads the cookie once you log in
+cxrush zhs login --open                # opens the login page; paste the cookie string afterwards
+cxrush zhs login --cookie "jt-cas=...; CASLOGIN=..."
+cxrush zhs status
+cxrush zhs courses
+cxrush zhs videos "C语言程序设计"
+cxrush zhs popups "C语言程序设计"      # which videos have pop-up quizzes and at which second
+cxrush zhs watch "C语言程序设计" --speed 8 --workers 1
+```
+
+`--speed` sets the reporting cadence (a 10-second chunk divided by speed); measured 5.4–8.1×.
+Keep `--workers 1`: Zhihuishu counts concurrent playback windows per account, and anything above one
+returns `code -10 疑是多窗口观看` (retrying does not help). Pop-up quizzes are auto-answered from the
+correct options the server returns; disable with `--no-popups`.
+
+The cookie lives in `~/.cxrush/cookies_zhs.json`, separate from the Chaoxing session; use `--name other`
+for a second account. Zhihuishu cookies **must stay split by domain** — flattening them into one string
+makes the Aliyun WAF answer every `POST` with an empty `500` (while `GET` still works), so the file uses
+`{"version":2,"domains":{...}}`. If you already have a browser session, also import it straight from the
+debug port: `python tools/zhs_cookie_from_cdp.py --port 9222`.
+
 ## CLI reference
 
 | Command | Purpose |
@@ -368,6 +455,10 @@ case raise it back to 20–30 seconds.
 | `gui` | Local web console |
 | `bank list` / `bank import` | Inspect / import the answer bank |
 | `status` | Local progress and bank statistics |
+| `zhs login` / `zhs status` | Zhihuishu: save cookie / show session |
+| `zhs courses` / `zhs videos` | Zhihuishu: list courses / video task points |
+| `zhs popups` | Zhihuishu: show pop-up quiz positions |
+| `zhs watch <course>` | Zhihuishu: run video study time (auto-answers pop-ups) |
 
 ## How it works
 
@@ -377,20 +468,27 @@ audio task points require `dtype=Audio`, the single GET that marks document task
 three-hop resolution from hex work ids to numeric ids, why submissions must include `answerwqbid` with a
 trailing comma, and how the font obfuscation is reversed.
 
+The Zhihuishu line is documented separately in [`docs/protocol-zhs.md`](docs/protocol-zhs.md): the
+AES-CBC key/IV, the `secretStr` envelope, how the obfuscated `ewssw` / `sdsew` fields are generated, and
+the three-step pop-up quiz flow (points → questions → submit).
+
 ## Known limitations
 
-- Chaoxing only; Zhidao / Zhihuishu are not implemented
-- Videos, documents/PPT and chapter quizzes are supported; **e-books (`insertbook`)** have no known
-  completion endpoint and are skipped
+- Chaoxing covers video / document / PPT / chapter quizzes; the ebook (`insertbook`) node has no known
+  completion endpoint and is skipped
 - Matching / ordering question types are understood but not implemented yet — such questions are left blank
 - The exam entry point is not implemented
+- Zhihuishu covers video study time and pop-up quizzes only; its chapter quizzes, assignments,
+  discussions, check-ins and non-video task points are not covered, and only the `studyvideoh5`
+  (shared/MOOC) course type is supported today
 - Depends on the current page structure: after a platform redesign, fields in `docs/protocol.md` may
   need to be re-captured
 
 ## Documentation
 
 - [`docs/使用说明.md`](docs/使用说明.md) — beginner walkthrough (Chinese)
-- [`docs/protocol.md`](docs/protocol.md) — protocol notes (endpoints, signatures, pitfalls)
+- [`docs/protocol.md`](docs/protocol.md) — Chaoxing protocol notes (endpoints, signatures, pitfalls)
+- [`docs/protocol-zhs.md`](docs/protocol-zhs.md) — Zhihuishu protocol notes (cipher, reporting, pop-ups)
 - [`docs/status.md`](docs/status.md) — development handover notes
 
 ![Console](docs/gui.png)

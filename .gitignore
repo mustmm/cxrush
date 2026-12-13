@@ -11,3 +11,4 @@ build/
 .pytest_cache/
 tools/quizzes_*.json
 .release/
+pytest-of-*/

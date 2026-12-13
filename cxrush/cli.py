@@ -20,10 +20,12 @@ from .env import load_env
 from .models import Course
 from .session import CxSession, parse_cookie_string
 from .store import Store
+from .zhs import cli as zhs_cli
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="超星学习通课程自动化 CLI")
 bank_app = typer.Typer(no_args_is_help=True, help="本地题库：导入已确认答案、查看命中情况")
 app.add_typer(bank_app, name="bank")
+app.add_typer(zhs_cli.app, name="zhs", help="知到 / 智慧树：登录、看课程、刷课时")
 console = Console()
 load_env()
 

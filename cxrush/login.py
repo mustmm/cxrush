@@ -186,6 +186,12 @@ class _CDP:
         raise LoginError(f"浏览器调试端口没起来（{last}）")
 
 
+def _browser_ws_url(port: int, timeout: float = 5.0) -> str:
+    """取浏览器级 WS 地址（浏览器级 endpoint 才能一次拿到所有域的 Cookie）。"""
+    deadline = time.time() + timeout
+    return _CDP(port, timeout).wait_ready(deadline)
+
+
 def _ws_send(ws_url: str, message: dict[str, Any], timeout: float = 10.0) -> dict[str, Any]:
     """发一条 CDP 命令并读回同 id 的响应。只支持短帧，够取 cookie 用。"""
     from urllib.parse import urlparse
@@ -198,7 +204,10 @@ def _ws_send(ws_url: str, message: dict[str, Any], timeout: float = 10.0) -> dic
     host = u.hostname or "127.0.0.1"
     port = u.port or 80
     path = u.path + (("?" + u.query) if u.query else "")
-    sock = socket.create_connection((host, port), timeout=timeout)
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+    except OSError as exc:
+        raise LoginError(f"连不上浏览器调试端口：{exc}") from exc
     sock.settimeout(timeout)
     key = base64.b64encode(os.urandom(16)).decode()
     req = (
@@ -269,15 +278,18 @@ def _ws_send(ws_url: str, message: dict[str, Any], timeout: float = 10.0) -> dic
     raise LoginError("等浏览器返回超时")
 
 
-def browser_login(
+def browser_cookies(
     *,
-    name: str = "default",
-    timeout: float = 240.0,
+    start_url: str,
+    domain_hint: str,
+    ready_key: str,
+    timeout: float = 300.0,
     log: Callable[[str], None] | None = None,
-) -> LoginResult:
-    """拉起一个独立的 Edge/Chrome 窗口让用户登录，登录成功后自动读走 cookie。
+) -> dict[str, str]:
+    """拉起独立浏览器窗口，等到 ``ready_key`` 这个 Cookie 出现后把该域的 Cookie 全取出来。
 
-    用的是独立 user-data-dir（和你日常浏览器完全隔开），关掉窗口即清干净。
+    学习通和知到共用这一段：只差起始网址、Cookie 域关键字、判定"登录成功"的 Cookie 名。
+    临时 profile 用完即删，不在磁盘留登录痕迹。
     """
     import subprocess
     import tempfile
@@ -293,7 +305,7 @@ def browser_login(
             f"--user-data-dir={profile}",
             "--no-first-run",
             "--no-default-browser-check",
-            PASSPORT_HOME,
+            start_url,
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -305,34 +317,33 @@ def browser_login(
         deadline = time.time() + timeout
         jar: dict[str, str] = {}
         while time.time() < deadline:
+            if proc.poll() is not None:
+                raise LoginError("登录窗口被关掉了，请重新运行登录命令")
             try:
                 resp = _ws_send(ws, {"id": 1, "method": "Network.getAllCookies"})
             except LoginError:
-                # 浏览器可能换了页面目标，重新拿一次 ws 地址
+                if proc.poll() is not None:
+                    raise LoginError("登录窗口被关掉了，请重新运行登录命令") from None
                 ws = cdp.wait_ready(time.time() + 10)
                 time.sleep(1.0)
                 continue
             jar = {
                 c["name"]: c["value"]
                 for c in resp.get("result", {}).get("cookies", [])
-                if "chaoxing" in (c.get("domain") or "")
+                if domain_hint in (c.get("domain") or "")
             }
-            if jar.get("_uid"):
+            if jar.get(ready_key):
                 break
             time.sleep(1.5)
         else:
-            return LoginResult(False, "等待登录超时，请重试")
-        CxSession(jar).save(name)
-        return LoginResult(
-            True, "已从浏览器读取登录态", uid=jar.get("_uid", ""), fid=jar.get("fid", ""), cookies=jar
-        )
+            raise LoginError("等待登录超时，请重试")
+        return jar
     finally:
         try:
             proc.terminate()
             proc.wait(timeout=10)
         except (OSError, Exception):  # noqa: BLE001 关窗口失败不影响结果
             pass
-        # 登录态已经存进数据目录，临时 profile 立刻清掉，别在磁盘上留登录痕迹
         try:
             import shutil
             import time as _time
@@ -345,3 +356,30 @@ def browser_login(
                     _time.sleep(0.5)  # 浏览器还没完全退出，文件被占用
         except OSError:
             pass
+
+
+def browser_login(
+    *,
+    name: str = "default",
+    timeout: float = 240.0,
+    log: Callable[[str], None] | None = None,
+) -> LoginResult:
+    """拉起一个独立的 Edge/Chrome 窗口让用户登录，登录成功后自动读走 cookie。
+
+    用的是独立 user-data-dir（和你日常浏览器完全隔开），关掉窗口即清干净。
+    """
+    say = log or (lambda _m: None)
+    try:
+        jar = browser_cookies(
+            start_url=PASSPORT_HOME,
+            domain_hint="chaoxing",
+            ready_key="_uid",
+            timeout=timeout,
+            log=say,
+        )
+    except LoginError as exc:
+        return LoginResult(False, str(exc))
+    CxSession(jar).save(name)
+    return LoginResult(
+        True, "已从浏览器读取登录态", uid=jar.get("_uid", ""), fid=jar.get("fid", ""), cookies=jar
+    )
