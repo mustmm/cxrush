@@ -33,6 +33,7 @@
 - **视频任务点**：协议层直连心跳接口，并行推进多个任务点，不播放视频，也不受播放器限制
 - **文档 / PPT 任务点**：直接调完成接口标记已读，秒过
 - **章节测验**：自动解析题目（含字体混淆还原）、作答、两段式交卷、回读分数，答对的题自动进题库
+- **知到单元测验**：题干里的 C 代码直接本机编译执行、拿真实输出对选项，跑不了的才交给大模型
 - **三级答题**：本地题库命中 → 大模型作答 → 客观题二次校验，冲突题再问一遍
 - **登录简单**：手机号 + 密码直接登录，不需要自己抓 Cookie；被要求验证码时可以改用浏览器登录
 - **Web 控制台**：本地网页界面，看进度、调参数、看实时日志、一键开始/取消
@@ -120,6 +121,23 @@ Cookie 存在 `~/.cxrush/cookies_zhs.json`，和学习通的登录态互不覆�
 所以文件是 `{"version":2,"domains":{...}}` 结构；已经登录过浏览器的话，
 也可以直接从调试端口导入：`python tools/zhs_cookie_from_cdp.py --port 9222`。
 
+### 知到作业 / 单元测验
+
+知到的单元测验也能协议作答：解析题干（含 HTML 转义还原）→ **能真跑的先真跑**
+（题干带代码就用本机 gcc 编译执行，拿真实输出对选项）→ 剩下交给大模型 →
+按「选项原文」匹配提交（页面明确随机打乱选项顺序，按字母存答案必错）。
+
+```bash
+# 只做演练，不提交（预览每题用了哪条路径、算出什么）
+python tools/zhs_exam.py --course "C语言程序设计" --exam 第八章 --dry-run
+# 正式提交并回读分数
+python tools/zhs_exam.py --course "C语言程序设计" --exam 第八章
+```
+
+实测（2026-12，某校 10 章单元测验）：7 章 ≥90 分，其中 4 章满分；剩下 3 章 75–85 分。
+失败时的两条硬约束写在 `docs/exam-api.md`：**风控滑块**（`滑块验证未通过，不能答题`，
+人工过一次后可短时批量提交）和**重做次数**（新卷只能由页面「申请重做」生成）。
+
 ## 命令行一览
 
 | 命令 | 说明 |
@@ -172,13 +190,15 @@ cxrush/
 
 ## 已知边界
 
-- 只适配**学习通**（超星）；知到/智慧树没有实现
-- 视频、文档/PPT、章节测验都支持；**电子书（insertbook）** 节点还没找到完成接口，会跳过
+- 学习通与知到（智慧树）都支持：视频/音频、文档/PPT、章节测验
+- 学习通里 **电子书（insertbook）** 节点还没找到完成接口，会跳过
 - 连线题、排序题的答案格式已摸清但尚未实现，这类题会留空
-- 考试（exam）入口未做
-- 依赖页面结构：超星改版后可能需要重新抓包更新 `docs/protocol.md` 里的字段
-- 知到只做视频学时与弹题；知到的章节测验、作业、讨论、签到、非视频任务点暂未覆盖，
-  且目前只支持 `studyvideoh5`（共享课/慕课）那一类课程
+- 考试（exam，正式考试）入口未做
+- 知到只覆盖 `studyvideoh5`（共享课/慕课）那类课程的视频学时、弹题与单元测验；
+  讨论、签到、翻转课暂未覆盖
+- 知到单元测验有两道平台侧硬门槛：**风控滑块**（需人工过一次，之后可短时批量提交）
+  和**重做次数**（新卷只能由页面「申请重做」生成）；答案质量受题干质量与代码可跑性影响
+- 依赖页面结构：平台改版后可能需要重新抓包更新 `docs/protocol.md` / `docs/exam-api.md`
 
 ## 使用须知
 
@@ -190,6 +210,7 @@ cxrush/
 - [`docs/使用说明.md`](docs/使用说明.md) —— 完全没写过代码的人也能照做的上手指南
 - [`docs/protocol.md`](docs/protocol.md) —— 学习通协议笔记（端点点位、签名、坑位）
 - [`docs/protocol-zhs.md`](docs/protocol-zhs.md) —— 知到协议笔记（加密、上报、弹题）
+- [`docs/exam-api.md`](docs/exam-api.md) —— 知到作业/单元测验协议笔记（网关、加密、风控）
 - [`docs/status.md`](docs/status.md) —— 开发进度交接（做到哪、还差什么）
 
 ![控制台](docs/gui.png)
@@ -439,6 +460,23 @@ for a second account. Zhihuishu cookies **must stay split by domain** — flatte
 makes the Aliyun WAF answer every `POST` with an empty `500` (while `GET` still works), so the file uses
 `{"version":2,"domains":{...}}`. If you already have a browser session, also import it straight from the
 debug port: `python tools/zhs_cookie_from_cdp.py --port 9222`.
+
+### Zhihuishu homework / unit quizzes
+
+Unit quizzes work over the same protocol: parse the stem (HTML unescaped) → **run the C code locally
+when the stem contains a program** (gcc, real output matched against the options) → everything else goes
+to the model → submit by matching **option text** (the paper shuffles option order every attempt, so
+letter-based answers are wrong by construction).
+
+```bash
+python tools/zhs_exam.py --course "C语言程序设计" --exam 第八章 --dry-run   # dry run, no submit
+python tools/zhs_exam.py --course "C语言程序设计" --exam 第八章            # submit and read the score back
+```
+
+Measured on a real 10-chapter course (2026-12): 7 chapters ≥90 (4 of them full marks), the other 3 landed
+at 75–85. The two platform-side walls are documented in `docs/exam-api.md`: **the risk-control slider**
+(`滑块验证未通过，不能答题` — one manual pass buys a short batch window) and **redo limits** (a new paper
+can only be created from the page's “申请重做” dialog).
 
 ## CLI reference
 
