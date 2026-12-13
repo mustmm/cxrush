@@ -1,6 +1,26 @@
-# 进度交接（2026-12-03 晚）
+# 进度交接（2026-12-14 更新）
 
-下次开工先读这一页。协议层细节见 [`protocol.md`](protocol.md)，调研结论见 [`prior-art.md`](prior-art.md)。
+下次开工先读这一页。协议层细节见 [`protocol.md`](protocol.md) 与
+[`protocol-zhs.md`](protocol-zhs.md)，调研结论见 [`prior-art.md`](prior-art.md)。
+
+> **2026-12-14 追加：知到 / 智慧树这条线已经打通**
+> - 新包 `cxrush/zhs/`（session / crypto / api / models / engine / cli），命令挂在 `cxrush zhs ...`：
+>   `status` / `courses` / `videos` / `popups` / `watch`。
+> - 加密：AES-CBC/PKCS7 的 `secretStr`，`watchPoint` 与 `playingEncrypt` 逐字节复刻；
+>   真账号实测 433s 视频 53s 刷完（8.1x）、372s→54s（6.8x）、452s→84s（5.4x）。
+> - 弹题：答案由服务端 `lessonPopupExam` 下发（`result == "1"` 的选项），不猜、不调模型。
+> - 两个必修坑：① Cookie 必须**按域存放**（v2 `domains` 结构），扁平化 → 所有 POST 500 空体；
+>   ② 知到按账号统计播放窗口，`--workers` 必须 1，>1 直接 `code -10 疑是多窗口观看`。
+>   Cookie 可自动导入：`python tools/zhs_cookie_from_cdp.py --port 9222`。
+> - 知到尚未覆盖：章节测验 / 作业 / 讨论 / 签到 / 非视频任务点（学习通那条线才覆盖）。
+>
+> **2026-12-14 追加：网络受限时的推送方式**
+> 本机到 `github.com:443` 的 git 传输被重置（`api.github.com` 正常），
+> 这一版是用 Git Data API 推的：远端 `main` 的 tree 与本地 `main` 的 tree 完全一致
+> （逐文件 sha1 校验过），只有提交签名（作者时间）不同，所以 sha 不同。
+> 等传输恢复后执行一次 `git fetch --force origin && git reset --hard origin/main` 即可对齐，
+> 之后照常 `git push`。
+
 
 > **2026-12-03 追加**
 > - 通用化改造：`cxrush setup` / `config.py` / GUI 设置面板 / `.env.example` / MIT LICENSE / 新手使用说明。
