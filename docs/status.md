@@ -1,8 +1,19 @@
 # 进度交接（2026-12-14 更新）
 
 下次开工先读这一页。协议层细节见 [`protocol.md`](protocol.md) 与
-[`protocol-zhs.md`](protocol-zhs.md)，调研结论见 [`prior-art.md`](prior-art.md)。
+[`protocol-zhs.md`](protocol-zhs.md)，测验网关见 [`exam-api.md`](exam-api.md)，
+调研结论见 [`prior-art.md`](prior-art.md)。
 
+> **2026-12-14 收尾：知到 C语言程序设计 全量刷完**
+> - 视频节点 **74 / 74 全部 100%**。最后一轮 `zhs watch` 单跑 62 个任务点：
+>   内容总时长 **7.52 小时 → 实际 65 分钟，平均 6.9x**，期间自动提交弹题 **71 次**。
+> - 日志里 3 条「失败」都是 `code -12 需要弹出滑块验证` 的瞬时拦截，不是协议错误；
+>   人工过一次滑块后脚本自动续跑，最终复核无剩余任务点。
+> - 结论：知到侧的瓶颈已经从「协议」变成「平台风控节奏」——
+>   `--workers 1` + `--speed 8` 是目前最稳的组合，撞滑块就人工放行一次。
+> - 单元测验：10 章里 7 章 ≥90（4 章满分），第二章 75、第四章 80、第八章 85；
+>   再提分需要平台侧「申请重做」生成新卷，属于产品限制而非实现缺陷。
+>
 > **2026-12-14 追加：知到 / 智慧树这条线已经打通**
 > - 新包 `cxrush/zhs/`（session / crypto / api / models / engine / cli），命令挂在 `cxrush zhs ...`：
 >   `status` / `courses` / `videos` / `popups` / `watch`。
@@ -12,7 +23,8 @@
 > - 两个必修坑：① Cookie 必须**按域存放**（v2 `domains` 结构），扁平化 → 所有 POST 500 空体；
 >   ② 知到按账号统计播放窗口，`--workers` 必须 1，>1 直接 `code -10 疑是多窗口观看`。
 >   Cookie 可自动导入：`python tools/zhs_cookie_from_cdp.py --port 9222`。
-> - 知到尚未覆盖：章节测验 / 作业 / 讨论 / 签到 / 非视频任务点（学习通那条线才覆盖）。
+> - 知到尚未覆盖：讨论 / 签到 / 非视频任务点；章节测验已可用 `tools/zhs_exam.py` 协议作答
+>   （网关与风控细节见 `exam-api.md`）。
 >
 > **2026-12-14 追加：网络受限时的推送方式**
 > 本机到 `github.com:443` 的 git 传输被重置（`api.github.com` 正常），
